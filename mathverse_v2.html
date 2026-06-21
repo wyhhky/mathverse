@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MathVerse — 数学之美</title>
+    <!-- 使用更可靠的CDN -->
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #0a0a0f;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        .font-mono { font-family: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace; }
+
+        @keyframes textReveal {
+            from { opacity: 0; transform: translateY(20px); filter: blur(10px); }
+            to { opacity: 1; transform: translateY(0); filter: blur(0); }
+        }
+        .text-reveal { animation: textReveal 0.8s ease forwards; opacity: 0; }
+
+        .spotlight-card {
+            position: relative;
+            background: rgba(18, 18, 26, 0.85);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 16px;
+            overflow: hidden;
+            transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+            cursor: pointer;
+        }
+        .spotlight-card::before {
+            content: '';
+            position: absolute;
+            top: var(--mouse-y, 50%);
+            left: var(--mouse-x, 50%);
+            width: 300px; height: 300px;
+            background: radial-gradient(circle, rgba(0,212,255,0.12) 0%, transparent 70%);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            z-index: 1;
+        }
+        .spotlight-card:hover::before { opacity: 1; }
+        .spotlight-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+            border-color: rgba(0,212,255,0.2);
+        }
+
+        .canvas-wrap {
+            position: relative;
+            width: 100%;
+            height: 260px;
+            border-radius: 12px;
+            overflow: hidden;
+            background: rgba(0,0,0,0.3);
+        }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 4px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 2px;
+            outline: none;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px; height: 16px;
+            background: #00d4ff;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(0,212,255,0.5);
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0a0a0f; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+
+        .nav-glow { position: relative; }
+        .nav-glow::after {
+            content: '';
+            position: absolute;
+            bottom: -2px; left: 0;
+            width: 0; height: 2px;
+            background: linear-gradient(90deg, #00d4ff, #ff6b9d);
+            transition: width 0.3s ease;
+        }
+        .nav-glow:hover::after { width: 100%; }
+
+        .formula-box {
+            background: rgba(0,212,255,0.08);
+            border: 1px solid rgba(0,212,255,0.15);
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 12px;
+            color: #00d4ff;
+            word-break: break-all;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useCallback } = React;
+
+        const CURVES = {
+            rose: {
+                name: '玫瑰曲线', enName: 'Rose Curve',
+                formula: 'r = a * |cos(k*θ)|',
+                desc: '极坐标下的多瓣花朵，k 决定花瓣数量',
+                params: { k: { label: '花瓣系数 k', min: 2, max: 12, step: 1, default: 7 } },
+                color: '#ff6b9d',
+                render: (ctx, t, params, w, h) => {
+                    const cx = w/2, cy = h/2, scale = Math.min(w,h)*0.35;
+                    const k = params.k;
+                    ctx.beginPath();
+                    ctx.strokeStyle = '#ff6b9d';
+                    ctx.lineWidth = 2;
+                    for (let i = 0; i <= 2000; i++) {
+                        const theta = (i/2000)*Math.PI*2;
+                        const r = scale * Math.abs(Math.cos(k*theta));
+                        const x = cx + r*Math.cos(theta + t*0.5);
+                        const y = cy + r*Math.sin(theta + t*0.5);
+                        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                    }
+                    ctx.stroke();
+                    // Breathing layer
+                    ctx.beginPath();
+                    ctx.strokeStyle = 'rgba(255,107,157,0.15)';
+                    ctx.lineWidth = 1;
+                    for (let i = 0; i <= 2000; i++) {
+                        const theta = (i/2000)*Math.PI*2;
+                        const breathe = 1 + 0.1*Math.sin(t*2);
+                        const r = scale*breathe*Math.abs(Math.cos(k*theta));
+                        const x = cx + r*Math.cos(theta + t*0.5);
+                        const y = cy + r*Math.sin(theta + t*0.5);
+                        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                    }
+                    ctx.stroke();
+                }
+            },
+            lissajous: {
+                name: '李萨如曲线', enName: 'Lissajous',
+                formula: 'x=A*sin(a*t+δ), y=B*sin(b*t)',
+                desc: '不同频率正弦波的交织，示波器经典图案',
+                params: {
+                    a: { label: 'X 频率 a', min: 1, max: 8, step: 1, default: 3 },
+                    b: { label: 'Y 频率 b', min: 1, max: 8, step: 1, default: 4 },
+                    delta: { label: '相位差 δ', min: 0, max: 3.14, step: 0.1, default: 0.78 }
+                },
+                color: '#00d4ff',
+                render: (ctx, t, params, w, h) => {
+                    const cx = w/2, cy = h/2, scale = Math.min(w,h)*0.35;
+                    const {a, b, delta} = params;
+                    const time = t*1.5;
+                    // Trail effect
+                    for (let trail = 0; trail < 15; trail++) {
+                        const alpha = (1 - trail/15)*0.25;
+                        const offset = trail*0.05;
+                        ctx.beginPath();
+                        ctx.strokeStyle = `rgba(0,212,255,${alpha})`;
+                        ctx.lineWidth = 2 - trail*0.08;
+                        for (let i = 0; i <= 1000; i++) {
+                            const tt = (i/1000)*Math.PI*4 + time - offset;
+                            const x = cx + scale*Math.sin(a*tt + delta);
+                            const y = cy + scale*Math.sin(b*tt);
+                            i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                        }
+                        ctx.stroke();
+                    }
+                    // Leading dot
+                    const x = cx + scale*Math.sin(a*time + delta);
+                    const y = cy + scale*Math.sin(b*time);
+                    ctx.beginPath();
+                    ctx.fillStyle = '#fff';
+                    ctx.shadowBlur = 15; ctx.shadowColor = '#00d4ff';
+                    ctx.arc(x,y,4,0,Math.PI*2);
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            },
+            cardioid: {
+                name: '心形线', enName: 'Cardioid',
+                formula: 'r = a*(1 - cos θ)',
+                desc: '极坐标下自然形成的心脏轮廓',
+                params: { breathe: { label: '呼吸幅度', min: 0, max: 0.5, step: 0.05, default: 0.2 } },
+                color: '#ff4757',
+                render: (ctx, t, params, w, h) => {
+                    const cx = w/2, cy = h/2, scale = Math.min(w,h)*0.3;
+                    const breathe = 1 + params.breathe*Math.sin(t*2);
+                    // Multiple layers
+                    for (let layer = 0; layer < 5; layer++) {
+                        const lb = 1 + (params.breathe*(layer+1)*0.5)*Math.sin(t*2 + layer*0.5);
+                        ctx.beginPath();
+                        ctx.strokeStyle = `rgba(255,71,87,${0.15 - layer*0.02})`;
+                        ctx.lineWidth = 3 - layer*0.4;
+                        for (let i = 0; i <= 1000; i++) {
+                            const theta = (i/1000)*Math.PI*2;
+                            const r = scale*lb*(1 - Math.cos(theta));
+                            const x = cx + r*Math.cos(theta);
+                            const y = cy + r*Math.sin(theta);
+                            i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                        }
+                        ctx.stroke();
+                    }
+                    // Main heart
+                    ctx.beginPath();
+                    ctx.strokeStyle = '#ff4757'; ctx.lineWidth = 3;
+                    ctx.fillStyle = 'rgba(255,71,87,0.08)';
+                    for (let i = 0; i <= 1000; i++) {
+                        const theta = (i/1000)*Math.PI*2;
+                        const r = scale*breathe*(1 - Math.cos(theta));
+                        const x = cx + r*Math.cos(theta);
+                        const y = cy + r*Math.sin(theta);
+                        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                    }
+                    ctx.closePath(); ctx.fill(); ctx.stroke();
+                }
+            },
+            hypotrochoid: {
+                name: '次摆线', enName: 'Hypotrochoid',
+                formula: 'x=(R-r)cos(t)+d*cos((R-r)t/r)',
+                desc: '大圆内滚动小圆上定点的轨迹',
+                params: {
+                    R: { label: '大圆半径 R', min: 3, max: 8, step: 1, default: 5 },
+                    r: { label: '小圆半径 r', min: 2, max: 5, step: 1, default: 3 },
+                    d: { label: '偏移量 d', min: 1, max: 4, step: 0.5, default: 2 }
+                },
+                color: '#7bed9f',
+                render: (ctx, t, params, w, h) => {
+                    const cx = w/2, cy = h/2, scale = Math.min(w,h)*0.12;
+                    const {R, r:rv, d} = params;
+                    const rot = t*0.3;
+                    ctx.beginPath();
+                    ctx.strokeStyle = '#7bed9f'; ctx.lineWidth = 1.5;
+                    for (let i = 0; i <= 3000; i++) {
+                        const tt = (i/3000)*Math.PI*10 + rot;
+                        const x = cx + scale*((R-rv)*Math.cos(tt) + d*Math.cos((R-rv)*tt/rv));
+                        const y = cy + scale*((R-rv)*Math.sin(tt) - d*Math.sin((R-rv)*tt/rv));
+                        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                    }
+                    ctx.stroke();
+                    // Glow
+                    ctx.beginPath();
+                    ctx.strokeStyle = 'rgba(123,237,159,0.25)'; ctx.lineWidth = 5;
+                    for (let i = 0; i <= 3000; i++) {
+                        const tt = (i/3000)*Math.PI*10 + rot;
+                        const x = cx + scale*((R-rv)*Math.cos(tt) + d*Math.cos((R-rv)*tt/rv));
+                        const y = cy + scale*((R-rv)*Math.sin(tt) - d*Math.sin((R-rv)*tt/rv));
+                        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                    }
+                    ctx.stroke();
+                }
+            },
+            butterfly: {
+                name: '蝴蝶曲线', enName: 'Butterfly',
+                formula: 'r = e^cos(θ)-2cos(4θ)+sin^5(θ/12)',
+                desc: '指数、高倍频与分数倍频的叠加',
+                params: { speed: { label: '动画速度', min: 0.5, max: 3, step: 0.1, default: 1 } },
+                color: '#feca57',
+                render: (ctx, t, params, w, h) => {
+                    const cx = w/2, cy = h/2, scale = Math.min(w,h)*0.15;
+                    const time = t*params.speed;
+                    ctx.beginPath();
+                    ctx.strokeStyle = '#feca57'; ctx.lineWidth = 1.5;
+                    for (let i = 0; i <= 3000; i++) {
+                        const theta = (i/3000)*Math.PI*24 + time*0.1;
+                        const r = scale*(Math.exp(Math.cos(theta)) - 2*Math.cos(4*theta) + Math.pow(Math.sin(theta/12),5));
+                        const x = cx + r*Math.cos(theta);
+                        const y = cy + r*Math.sin(theta);
+                        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                    }
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.strokeStyle = 'rgba(254,202,87,0.2)'; ctx.lineWidth = 6;
+                    for (let i = 0; i <= 3000; i++) {
+                        const theta = (i/3000)*Math.PI*24 + time*0.1;
+                        const r = scale*(Math.exp(Math.cos(theta)) - 2*Math.cos(4*theta) + Math.pow(Math.sin(theta/12),5));
+                        const x = cx + r*Math.cos(theta);
+                        const y = cy + r*Math.sin(theta);
+                        i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+                    }
+                    ctx.stroke();
+                }
+            },
+            fourier: {
+                name: '傅里叶之花', enName: 'Fourier Flower',
+                formula: 'Σ a_n*sin(n*ω*t + φ_n)',
+                desc: '多频谐波叠加，不断变形的生命波形',
+                params: {
+                    harmonics: { label: '谐波数', min: 2, max: 8, step: 1, default: 5 },
+                    complexity: { label: '复杂度', min: 1, max: 5, step: 1, default: 3 }
+                },
+                color: '#b084ff',
+                render: (ctx, t, params, w, h) => {
+                    const cx = w/2, cy = h/2, scale = Math.min(w,h)*0.25;
+                    const {harmonics, complexity} = params;
+                    const time = t*0.8;
+                    ctx.beginPath();
+                    ctx.strokeStyle = '#b084ff'; ctx.lineWidth = 2;
+                    for (let i = 0; i <= 2000; i++) {
+                        const tt = (i/2000)*Math.PI*2;
+                        let x = 0, y = 0;
+                        for (let h = 1; h <= harmonics; h++) {
+                            const freq = h*complexity;
+                            const amp = 1/h;
+                            x += amp*Math.cos(freq*tt + time*h);
+                            y += amp*Math.sin(freq*tt + time*h);
+                        }
+                        const px = cx + scale*x;
+                        const py = cy + scale*y;
+                        i===0 ? ctx.moveTo(px,py) : ctx.lineTo(px,py);
+                    }
+                    ctx.closePath();
+                    ctx.fillStyle = 'rgba(176,132,255,0.06)';
+                    ctx.fill();
+                    ctx.stroke();
+                }
+            }
+        };
+
+        // Aurora Background
+        function AuroraBg() {
+            const canvasRef = useRef(null);
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                let animId, time = 0;
+                const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+                resize();
+                window.addEventListener('resize', resize);
+                const blobs = [
+                    {x:0.3,y:0.3,r:0.4,c:'rgba(0,212,255,0.12)',s:0.3},
+                    {x:0.7,y:0.5,r:0.35,c:'rgba(255,107,157,0.1)',s:0.2},
+                    {x:0.5,y:0.7,r:0.3,c:'rgba(176,132,255,0.08)',s:0.25},
+                ];
+                const animate = () => {
+                    time += 0.005;
+                    ctx.fillStyle = '#0a0a0f'; ctx.fillRect(0,0,canvas.width,canvas.height);
+                    blobs.forEach((b,i) => {
+                        const x = canvas.width*(b.x + Math.sin(time*b.s+i)*0.1);
+                        const y = canvas.height*(b.y + Math.cos(time*b.s+i*1.5)*0.1);
+                        const r = Math.min(canvas.width,canvas.height)*b.r;
+                        const grad = ctx.createRadialGradient(x,y,0,x,y,r);
+                        grad.addColorStop(0,b.c); grad.addColorStop(1,'transparent');
+                        ctx.fillStyle = grad; ctx.fillRect(0,0,canvas.width,canvas.height);
+                    });
+                    animId = requestAnimationFrame(animate);
+                };
+                animate();
+                return () => { cancelAnimationFrame(animId); window.removeEventListener('resize',resize); };
+            }, []);
+            return <canvas ref={canvasRef} style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:0}} />;
+        }
+
+        // Curve Canvas Component
+        function CurveCanvas({ curveKey, params }) {
+            const canvasRef = useRef(null);
+            const animRef = useRef(null);
+            const timeRef = useRef(0);
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                const curve = CURVES[curveKey];
+                const resize = () => {
+                    const rect = canvas.parentElement.getBoundingClientRect();
+                    canvas.width = rect.width * window.devicePixelRatio;
+                    canvas.height = rect.height * window.devicePixelRatio;
+                    canvas.style.width = rect.width + 'px';
+                    canvas.style.height = rect.height + 'px';
+                    ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+                };
+                resize();
+                const animate = () => {
+                    timeRef.current += 0.016;
+                    const rect = canvas.parentElement.getBoundingClientRect();
+                    ctx.clearRect(0,0,rect.width,rect.height);
+                    // Grid
+                    ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+                    ctx.lineWidth = 1;
+                    const gs = 30;
+                    for (let x=0; x<rect.width; x+=gs) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,rect.height); ctx.stroke(); }
+                    for (let y=0; y<rect.height; y+=gs) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(rect.width,y); ctx.stroke(); }
+                    curve.render(ctx, timeRef.current, params, rect.width, rect.height);
+                    animRef.current = requestAnimationFrame(animate);
+                };
+                animate();
+                const observer = new ResizeObserver(resize);
+                observer.observe(canvas.parentElement);
+                return () => { cancelAnimationFrame(animRef.current); observer.disconnect(); };
+            }, [curveKey, params]);
+            return <div className="canvas-wrap"><canvas ref={canvasRef} style={{width:'100%',height:'100%'}} /></div>;
+        }
+
+        // Card Component
+        function CurveCard({ curveKey, curve, isActive, onClick, params, onParamChange }) {
+            const cardRef = useRef(null);
+            const handleMouseMove = (e) => {
+                const card = cardRef.current;
+                if (!card) return;
+                const rect = card.getBoundingClientRect();
+                card.style.setProperty('--mouse-x', ((e.clientX-rect.left)/rect.width*100)+'%');
+                card.style.setProperty('--mouse-y', ((e.clientY-rect.top)/rect.height*100)+'%');
+            };
+            return (
+                <div ref={cardRef} className={`spotlight-card ${isActive ? 'ring-2' : ''}`}
+                     style={isActive ? {borderColor:'rgba(0,212,255,0.3)'} : {}}
+                     onClick={onClick} onMouseMove={handleMouseMove}>
+                    <div className="p-5 relative z-10">
+                        <div className="flex items-center justify-between mb-3">
+                            <div>
+                                <h3 className="text-lg font-semibold text-white">{curve.name}</h3>
+                                <p className="text-xs text-gray-400 font-mono">{curve.enName}</p>
+                            </div>
+                            <div className="w-3 h-3 rounded-full" style={{backgroundColor:curve.color,boxShadow:`0 0 10px ${curve.color}`}} />
+                        </div>
+                        <CurveCanvas curveKey={curveKey} params={params} />
+                        <p className="text-sm text-gray-400 mt-3 leading-relaxed">{curve.desc}</p>
+                        <div className="formula-box mt-3">{curve.formula}</div>
+                        {isActive && (
+                            <div className="mt-4 space-y-3 border-t border-white/5 pt-4">
+                                {Object.entries(curve.params).map(([key,config]) => (
+                                    <div key={key}>
+                                        <div className="flex justify-between text-xs text-gray-400 mb-1">
+                                            <span>{config.label}</span>
+                                            <span className="font-mono text-cyan-400">{params[key].toFixed(2)}</span>
+                                        </div>
+                                        <input type="range" min={config.min} max={config.max} step={config.step}
+                                               value={params[key]}
+                                               onChange={(e) => onParamChange(key, parseFloat(e.target.value))}
+                                               onClick={(e) => e.stopPropagation()} />
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // Hero
+        function Hero() {
+            const [v, setV] = useState(false);
+            useEffect(() => { setTimeout(() => setV(true), 100); }, []);
+            const title = "MathVerse";
+            return (
+                <div className="relative min-h-[55vh] flex flex-col items-center justify-center text-center px-4">
+                    <div className="relative z-10">
+                        <div className="mb-4">
+                            {title.split('').map((c,i) => (
+                                <span key={i} className="text-6xl md:text-8xl font-bold inline-block"
+                                      style={{color: i<4?'#00d4ff':'#ff6b9d',
+                                              textShadow:`0 0 40px ${i<4?'rgba(0,212,255,0.5)':'rgba(255,107,157,0.5)'}`,
+                                              animation: v ? `textReveal 0.6s ease ${i*0.08}s forwards` : 'none',
+                                              opacity: 0}}>{c}</span>
+                            ))}
+                        </div>
+                        <p className="text-xl md:text-2xl text-gray-300 font-light tracking-widest"
+                           style={{animation: v?'textReveal 0.8s ease 0.6s forwards':'none', opacity:0}}>
+                            数学之美，可视化宇宙
+                        </p>
+                        <div className="mt-8 flex gap-3 justify-center flex-wrap"
+                             style={{animation: v?'textReveal 0.8s ease 1s forwards':'none', opacity:0}}>
+                            {['6种经典曲线','实时参数调节','60fps动画'].map(tag => (
+                                <span key={tag} className="px-4 py-2 rounded-full bg-white/5 border border-white/10 text-sm text-gray-400">{tag}</span>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // Particle Cursor
+        function ParticleCursor() {
+            const canvasRef = useRef(null);
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                let particles = [], animId;
+                const mouse = {x:-100,y:-100};
+                const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+                resize(); window.addEventListener('resize', resize);
+                const onMove = (e) => {
+                    mouse.x = e.clientX; mouse.y = e.clientY;
+                    for (let i=0; i<3; i++) particles.push({
+                        x: mouse.x + (Math.random()-0.5)*10,
+                        y: mouse.y + (Math.random()-0.5)*10,
+                        vx: (Math.random()-0.5)*2,
+                        vy: (Math.random()-0.5)*2,
+                        life: 1, size: Math.random()*3+1,
+                        color: ['#00d4ff','#ff6b9d','#b084ff','#7bed9f'][Math.floor(Math.random()*4)]
+                    });
+                };
+                window.addEventListener('mousemove', onMove);
+                const animate = () => {
+                    ctx.clearRect(0,0,canvas.width,canvas.height);
+                    particles = particles.filter(p => p.life > 0);
+                    particles.forEach(p => {
+                        p.x += p.vx; p.y += p.vy; p.life -= 0.02; p.size *= 0.98;
+                        ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2);
+                        ctx.fillStyle = p.color; ctx.globalAlpha = p.life; ctx.fill();
+                    });
+                    ctx.globalAlpha = 1;
+                    animId = requestAnimationFrame(animate);
+                };
+                animate();
+                return () => { cancelAnimationFrame(animId); window.removeEventListener('resize',resize); window.removeEventListener('mousemove',onMove); };
+            }, []);
+            return <canvas ref={canvasRef} style={{position:'fixed',inset:0,pointerEvents:'none',zIndex:50}} />;
+        }
+
+        // Main App
+        function App() {
+            const [activeCurve, setActiveCurve] = useState('rose');
+            const [curveParams, setCurveParams] = useState(() => {
+                const init = {};
+                Object.entries(CURVES).forEach(([key,curve]) => {
+                    init[key] = {};
+                    Object.entries(curve.params).forEach(([pk,cfg]) => { init[key][pk] = cfg.default; });
+                });
+                return init;
+            });
+            const handleParamChange = (curveKey, paramKey, value) => {
+                setCurveParams(prev => ({...prev, [curveKey]: {...prev[curveKey], [paramKey]: value}}));
+            };
+            return (
+                <div className="relative min-h-screen">
+                    <AuroraBg />
+                    <ParticleCursor />
+                    <nav className="relative z-20 flex items-center justify-between px-6 md:px-12 py-6">
+                        <div className="text-xl font-bold tracking-tight">
+                            <span className="text-cyan-400">Math</span><span className="text-pink-400">Verse</span>
+                        </div>
+                        <div className="flex gap-6 text-sm">
+                            <a href="#gallery" className="nav-glow text-gray-300 hover:text-white transition">画廊</a>
+                            <a href="#about" className="nav-glow text-gray-300 hover:text-white transition">关于</a>
+                        </div>
+                    </nav>
+                    <Hero />
+                    <section id="gallery" className="relative z-10 px-4 md:px-12 py-16 max-w-7xl mx-auto">
+                        <div className="mb-12">
+                            <h2 className="text-3xl md:text-4xl font-bold text-white mb-3">曲线画廊</h2>
+                            <p className="text-gray-400">点击卡片展开参数调节，实时观察数学公式的变化</p>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {Object.entries(CURVES).map(([key,curve]) => (
+                                <CurveCard key={key} curveKey={key} curve={curve}
+                                    isActive={activeCurve===key}
+                                    onClick={() => setActiveCurve(activeCurve===key?null:key)}
+                                    params={curveParams[key]}
+                                    onParamChange={(pk,v) => handleParamChange(key,pk,v)} />
+                            ))}
+                        </div>
+                    </section>
+                    <section id="about" className="relative z-10 px-4 md:px-12 py-20 max-w-4xl mx-auto text-center">
+                        <div className="spotlight-card p-8 md:p-12">
+                            <h2 className="text-3xl font-bold text-white mb-6">数学即美学</h2>
+                            <p className="text-gray-300 leading-relaxed text-lg mb-6">
+                                从玫瑰曲线的对称花瓣，到李萨如曲线的谐波交织；从心形线的温柔轮廓，到蝴蝶曲线的自然模拟——
+                                数学公式以最简洁的方式，编码了宇宙中最复杂的美丽。
+                            </p>
+                            <p className="text-gray-400 leading-relaxed">
+                                本项目受 <a href="https://github.com/Paidax01/math-curve-loaders" target="_blank" className="text-cyan-400 hover:underline">math-curve-loaders</a> 启发，
+                                结合 <a href="https://reactbits.dev/" target="_blank" className="text-cyan-400 hover:underline">ReactBits</a> 的动画美学理念，
+                                使用纯 Canvas API 与 React 构建。无需任何第三方图形库，仅凭数学公式与代码，即可创造令人屏息的视觉体验。
+                            </p>
+                            <div className="mt-8 flex flex-wrap justify-center gap-3">
+                                {['React','Canvas API','Tailwind CSS','数学参数化'].map(tag => (
+                                    <span key={tag} className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-sm text-gray-400">{tag}</span>
+                                ))}
+                            </div>
+                        </div>
+                    </section>
+                    <footer className="relative z-10 py-8 text-center text-gray-500 text-sm border-t border-white/5">
+                        <p>MathVerse — 用代码绘制数学之美</p>
+                    </footer>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
